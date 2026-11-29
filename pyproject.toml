@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tama-tachikawa-meeting-notes"
+version = "0.1.0"
+description = "対面会議の録音を日本語で文字起こししてDiscordへ共有する実験用CLI"
+requires-python = ">=3.11"
+license = {file = "LICENSE"}
+
+[project.optional-dependencies]
+chatgpt = ["PyJWT[crypto]>=2.10,<3"]
+
+[project.scripts]
+meeting-notes = "meeting_notes.__main__:main"
+
+[tool.setuptools.package-data]
+meeting_notes = ["apple.swift"]
+
+[tool.setuptools.packages.find]
+include = ["meeting_notes*"]
