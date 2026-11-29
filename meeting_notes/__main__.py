@@ -15,6 +15,10 @@ def parser():
     recording.add_argument("output", type=Path)
     recording.add_argument("--device", required=True, help="Macの音声入力番号、またはWindowsのデバイス名")
     recording.add_argument("--seconds", type=int, help="省略時は q で停止")
+    start = commands.add_parser("record-start", help="Macで録音をバックグラウンド開始")
+    start.add_argument("--device", required=True, help="Macの音声入力番号")
+    commands.add_parser("record-status", help="最後に開始したMacの録音状態を表示")
+    commands.add_parser("record-stop", help="Macの録音を停止してWAVを保存")
     asr = commands.add_parser("transcribe", help="ローカルで日本語を文字起こし")
     asr.add_argument("audio", type=Path)
     asr.add_argument("--out", required=True, type=Path)
@@ -50,6 +54,19 @@ def main():
                 audio.devices()
             case "record":
                 audio.record(args.output, args.device, args.seconds)
+            case "record-start" | "record-status" | "record-stop":
+                if sys.platform != "darwin":
+                    raise ValueError("バックグラウンド録音はMacで実行してください")
+                from meeting_notes import recording
+
+                root = Path("run")
+                if args.command == "record-start":
+                    result = recording.start(root, args.device)
+                elif args.command == "record-status":
+                    result = recording.status(root)
+                else:
+                    result = recording.stop(root)
+                print(json.dumps(result, ensure_ascii=False))
             case "transcribe":
                 if args.out.exists():
                     raise FileExistsError(f"出力先は使用済みです: {args.out}")

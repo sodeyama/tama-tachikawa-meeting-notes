@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -38,6 +39,30 @@ class MinutesTests(unittest.TestCase):
 
 
 class AudioTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("ffmpeg"), "Mac と ffmpeg が必要")
+    def test_background_recording_holds_lease_and_finalizes_wav(self):
+        from meeting_notes import recording
+
+        def capture(path, device, *, progress):
+            return ["ffmpeg", "-hide_banner", "-nostats", "-stats_period", "0.1",
+                    "-progress", str(progress), "-re", "-f", "lavfi", "-i", "sine",
+                    *audio.PCM, str(path)]
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with patch.object(audio, "record_command", side_effect=capture):
+                started = recording.start(root, "0")
+                try:
+                    self.assertEqual(recording.status(root), started)
+                    with self.assertRaisesRegex(ValueError, "すでに録音中"):
+                        recording.start(root, "0")
+                finally:
+                    stopped = recording.stop(root)
+            self.assertEqual(stopped["status"], "stopped")
+            self.assertGreater(stopped["seconds"], 0)
+            self.assertEqual(recording.stop(root), stopped)
+            self.assertTrue(Path(stopped["wav"]).is_file())
+
     def test_speechcpp_receives_overlapping_clips_once(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

@@ -27,21 +27,24 @@ def devices():
     subprocess.run(["ffmpeg", "-hide_banner", "-f", kind, "-list_devices", "true", "-i", target])
 
 
-def record(path, device, seconds):
+def record_command(path, device, seconds=None, *, progress=None):
     if path.suffix.lower() != ".wav":
         raise ValueError("録音の出力先は.wavを指定してください")
     kind = audio_input()
     address = f":{device}" if kind == "avfoundation" else f"audio={device}"
-    path.parent.mkdir(parents=True, exist_ok=True)
     limit = ["-t", str(seconds)] if seconds is not None else []
     if seconds is not None and seconds < 1:
         raise ValueError("録音秒数は1以上を指定してください")
+    updates = ["-nostats", "-stats_period", "0.25", "-progress", str(progress)] if progress else []
+    return ["ffmpeg", "-hide_banner", "-n", *updates, "-f", kind, "-i", address,
+            *limit, *PCM, str(path.resolve())]
+
+
+def record(path, device, seconds):
+    command = record_command(path, device, seconds)
+    path.parent.mkdir(parents=True, exist_ok=True)
     print("録音を開始します。終了するには q を押してください。", file=sys.stderr)
-    subprocess.run(
-        ["ffmpeg", "-hide_banner", "-n", "-f", kind, "-i", address,
-         *limit, *PCM, str(path.resolve())],
-        check=True,
-    )
+    subprocess.run(command, check=True)
 
 
 def split_audio(path, directory):
