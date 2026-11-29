@@ -25,6 +25,12 @@ python3 -m meeting_notes --help
 
 以下の例はMacのコマンド表記です。Windowsでは環境に合わせて *python3* を *python* または *py -3* に変えてください。*run/* に置いた録音、文字起こし、下書き、受領記録はGitから除外します。
 
+### MacでCodexの議事録スキルを使う
+
+このリポジトリで Codex CLI を起動し、`$tama-meeting-notes` を選びます。「録音を始めて」「録音を止めて議事録にして」「投稿して」の順に頼めます。Codex は端末内の CLI で録音と文字起こしを行い、文字起こしテキストを現在のセッションで要約します。Discord に送る前にプレビューと投稿先を確認します。
+
+録音は Codex の応答が終わっても続きます。別のターミナルから確認や停止をする場合も、このリポジトリ内で `python3 -m meeting_notes record-status` または `python3 -m meeting_notes record-stop` を実行します。録音には端末側のマイクアクセスが必要です。
+
 ### 1. 録音
 
 録音することを参加者に伝えてから開始します。既存の音声ファイルがある場合はそのまま次に進めます。
@@ -75,26 +81,56 @@ python3 -m meeting_notes prompt run/transcript.json --out run/prompt.txt
 
 ### 4. プレビューを確認してDiscordへ投稿
 
+まず[テスト用Webhookの設定](#discord-webhookの設定と投稿テスト)で、テスト用チャンネルに固定文を送って確認できます。議事録を共有するときは、投稿先のチャンネル管理者から投稿者本人用のWebhookを発行してもらい、同じ手順で *run/discord.env.op* に参照を書きます。
+
 ```sh
 python3 -m meeting_notes render run/transcript.json run/minutes.json --title 'ミートアップ議事録' --out run/discord.md
-python3 -m meeting_notes post run/discord.md --channel-id 'ここを投稿先チャンネルIDに置換' --receipt run/post.receipt.json
 ```
 
-- *render* は、区間IDと根拠引用が実際の文字起こしにあるか、明示された担当と期限が引用にあるかを検証します。*run/discord.md* を読んで、意味や個人情報を確認してから *post* を実行してください。
-- チャンネル管理者が発行した、投稿者本人用のWebhook URLを *DISCORD_WEBHOOK_URL* に設定します。1Password等からプロセスへ渡し、Gitやログに載せないでください。*--channel-id* には、そのチャンネルでコピーしたIDを指定します。
-- *post* は送信前にWebhookとチャンネルIDを照合し、送信後は同じWebhookで本文を取得します。同じ受領記録での再実行は読み戻しだけを行います。通信断などで結果不明と出た場合はDiscord側の状態を確認してください。
+*render* は、区間IDと根拠引用が実際の文字起こしにあるか、明示された担当と期限が引用にあるかを検証します。*run/discord.md* を読んで、意味や個人情報を確認してから *post* を実行してください。
 
-1Password CLIを使う場合は、個人用の *.env.op* に *DISCORD_WEBHOOK_URL=op://Personal/議事録Webhook/credential* のように参照を記入し、*op run --env-file=.env.op --* の後ろに上の *python3 -m meeting_notes post ...* を続けます。項目名は自身の登録に合わせて変えます。
+```sh
+op run --env-file=run/discord.env.op -- \
+  python3 -m meeting_notes post run/discord.md \
+  --channel-id 'ここを投稿先チャンネルIDに置換' --receipt run/post.receipt.json
+```
 
-サンプルJSONだけでプレビューを作れます。この操作で録音、モデル呼び出し、Discord投稿は発生しません。
+サンプルJSONからは、録音やモデル呼び出しをせずにプレビューを作れます。
 
 ```sh
 python3 -m meeting_notes render examples/transcript.json examples/minutes.json --title '架空ミートアップ' --out run/example.md
 python3 -m unittest discover -s tests -v
 ```
 
-## 初版の検証範囲
+## Discord Webhookの設定と投稿テスト
 
-Mac実機では架空の会議音声をApple純正の経路で文字起こしし、CLIから既存のDiscordテスト投稿を実際に読み戻しました。Haas-ja／Qwen3-ASRの呼び出しは模擬実行、ChatGPTは認証と応答処理の模擬テストを行いました。Windows実機、GGUF実モデル、ChatGPT本人同意からの推論、この版のCLIを使ったDiscordへの新規投稿は今後の実地検証項目です。
+1. 多摩のものづくりDiscordサーバーに、実験用のテキストチャンネル（例 `#議事録テスト`）を作ります。チャンネル作成には「チャンネルの管理」が必要です。[Discordのチャンネル作成仕様](https://docs.discord.com/developers/resources/guild#create-guild-channel)
+2. 「Webhookの管理」権限がある人が、サーバー設定の「連携サービス（Integrations）」で新しいWebhookを作成します。投稿先に実験用チャンネルを選び、保存して「Webhook URLをコピー」を押します。[DiscordのWebhook作成手順](https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks)
+3. Discordのユーザー設定で「詳細設定 → 開発者モード」を有効にし、実験用チャンネルを右クリックして「チャンネルIDをコピー」を選びます。[DiscordのID取得手順](https://support.discord.com/hc/ja/articles/206346498)
+4. 1Passwordの *Personal* 保管庫で「API認証情報」項目を作成します。項目名の例は *Tama-Discord-Test-Webhook* です。Webhook URL全体を *credential* フィールドに保存します。URLを持つ人はそのWebhookで投稿できるので、チャット、Git、ログには載せないでください。[Discord Webhook API](https://docs.discord.com/developers/resources/webhook)
+5. 1Password CLIを用意してデスクトップアプリとの連携を有効にし、*credential* のメニューから「シークレット参照をコピー」を選びます。*run/* を作り、Git対象外の *run/discord-test.env.op* にコピーした参照だけを書きます。[1Passwordの参照取得手順](https://www.1password.dev/cli/secret-reference-syntax)
+
+```dotenv
+DISCORD_WEBHOOK_URL=op://Personal/Tama-Discord-Test-Webhook/credential
+```
+
+下のコマンドのチャンネルIDを実験用チャンネルの数字に置き換えて実行します。[1Password CLIのop run](https://www.1password.dev/cli/reference/commands/run)
+
+```sh
+printf '%s\n' '【投稿テスト】議事録CLIからの疎通確認です。' > run/discord-test.md
+op run --env-file=run/discord-test.env.op -- \
+  python3 -m meeting_notes post run/discord-test.md \
+  --channel-id 'ここをテスト用チャンネルIDに置換' --receipt run/discord-test.receipt.json
+```
+
+CLIは送信前にWebhookの宛先とチャンネルIDを照合します。送信後は同じWebhookで投稿を読み戻し、宛先・メッセージID・本文が一致すると投稿リンクを表示します。そのリンクを開いて実験用チャンネルに固定文が1件あることを確認します。同じ本文・宛先・受領記録で再実行すると読み戻しだけを行います。結果不明と表示されたときは、再送前にDiscordで投稿の有無を確認してください。
+
+実験が終わったら、不要になったWebhookをDiscordの連携サービスから削除すると、そのURLでの投稿を止められます。[Discordの連携サービス設定](https://support.discord.com/hc/en-us/articles/360045093012-Server-Integrations-Page)
+
+## 検証範囲
+
+Mac実機では、架空の会議音声をスピーカーで流し、マイクで約24秒録音しました。開始コマンドの終了後も録音が続き、別コマンドで停止できること、Apple純正の文字起こしからCodexで根拠付き議事録のプレビューを作れることを確認しました。
+
+Discordは既存のテスト投稿の読み戻しと、新規投稿・重複防止の模擬テストを行いました。Haas-ja／Qwen3-ASRの呼び出しと、ChatGPTの認証・応答処理も模擬テストの範囲です。Windows実機、GGUF実モデル、ChatGPT本人同意からの推論、この版のCLIを使ったDiscordへの新規投稿は今後の実地検証項目です。
 
 このコードは[MITライセンス](LICENSE)です。Appleのシステム機能、モデルの重み、*speech.cpp* には各配布元の条件が適用されます。
