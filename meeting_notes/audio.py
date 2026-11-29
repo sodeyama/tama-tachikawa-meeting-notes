@@ -80,6 +80,7 @@ def transcribe(source, engine, model, device, *, download_apple_assets=False):
             binary = directory / "apple-asr"
             subprocess.run(
                 ["xcrun", "swiftc", "-target", "arm64-apple-macosx26.0",
+                 "-module-cache-path", str(directory / "module-cache"),
                  "-parse-as-library", str(Path(__file__).with_name("apple.swift")), "-o", str(binary)],
                 check=True,
             )
