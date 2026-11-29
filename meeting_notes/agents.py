@@ -16,6 +16,8 @@ def summary_schema():
     sections = {}
     for section in minutes.SECTIONS:
         properties = dict(fields)
+        if section == "presentations":
+            properties["presenter"] = {"type": "string"}
         if section == "todos":
             properties.update({key: {"type": ["string", "null"]} for key in ("owner", "due")})
         sections[section] = {"type": "array", "items": {

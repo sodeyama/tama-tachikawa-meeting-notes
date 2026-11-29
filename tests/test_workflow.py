@@ -25,9 +25,22 @@ class MinutesTests(unittest.TestCase):
 
     def test_renders_grounded_notes_and_unknown_deadline(self):
         text = minutes.render(self.transcript, self.summary, "ミートアップ")
+        self.assertNotIn("**発表**", text)
         self.assertIn("担当 佐藤、期限 12月4日", text)
         self.assertIn("担当 未確認、期限 未確認", text)
         self.assertIn("［00:12.0–00:20.0］", text)
+
+    def test_presentation_requires_the_named_presenter_in_the_quote(self):
+        introduction = "袖山さんのミニ発表は、AIへの依頼の工夫です。"
+        self.transcript["segments"].append({"id": 4, "start": 20, "end": 27, "text": introduction})
+        presentation = {"text": "AIへの依頼の工夫", "presenter": "袖山さん", "evidence_id": 4,
+                        "evidence_quote": introduction}
+        self.summary["presentations"] = [presentation]
+        rendered = minutes.render(self.transcript, self.summary, "ミートアップ")
+        self.assertIn("**発表**\n- AIへの依頼の工夫（発表者 袖山さん） ［00:20.0–00:27.0］", rendered)
+        presentation["presenter"] = "別の人"
+        with self.assertRaisesRegex(ValueError, "発表者の名前が根拠引用にありません"):
+            minutes.render(self.transcript, self.summary, "ミートアップ")
 
     def test_refuses_wrong_reference_or_invented_owner(self):
         for updated in ({"evidence_id": 2}, {"owner": "架空の担当者"}, {"due": "null"}):

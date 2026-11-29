@@ -112,7 +112,8 @@ def wait_for_audio(directory, seconds):
 
 def make_draft(transcript, provider, title):
     prompt = minutes.make_prompt(transcript)
-    prompt += ("\nDiscordに1件で共有します。重要なものを優先し、決定事項6件、Tips3件、ToDo8件まで。"
+    prompt += ("\nDiscordに1件で共有します。重要なものを優先して全体で17件までとし、"
+               "発表3件、決定事項6件、Tips3件、ToDo8件をそれぞれ上限にします。"
                "各項目のtextは60文字以内を目安に簡潔に書いてください。")
     for attempt in range(2):
         try:
