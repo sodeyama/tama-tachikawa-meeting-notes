@@ -91,7 +91,7 @@ def send_stop(directory):
             pass
 
 
-def start(root, device):
+def start(root, device, seconds=None):
     root.mkdir(parents=True, exist_ok=True)
     with (root / LOCK).open("a") as lease:
         try:
@@ -103,7 +103,7 @@ def start(root, device):
         wav = directory / "recording.wav"
         fifo = directory / "control"
         os.mkfifo(fifo, 0o600)
-        command = audio.record_command(wav, device, progress=directory / "progress")
+        command = audio.record_command(wav, device, seconds=seconds, progress=directory / "progress")
         pointer = root / (CURRENT + ".tmp")
         pointer.write_text(directory.name + "\n", encoding="utf-8")
         pointer.replace(root / CURRENT)
@@ -138,8 +138,7 @@ def start(root, device):
         raise RuntimeError(f"マイク入力を確認できません。ログを確認してください: {directory / 'ffmpeg.log'}")
 
 
-def stop(root):
-    directory = current_directory(root)
+def stop_at(root, directory):
     result = status_at(root, directory)
     if result["status"] in {"starting", "recording"}:
         send_stop(directory)
@@ -154,6 +153,10 @@ def stop(root):
     if result["status"] == "idle":
         raise ValueError("停止する録音がありません")
     raise RuntimeError(f"録音の保存を確認できません。状態とログを確認してください: {result['log']}")
+
+
+def stop(root):
+    return stop_at(root, current_directory(root))
 
 
 def supervise(directory, lease_fd, command):

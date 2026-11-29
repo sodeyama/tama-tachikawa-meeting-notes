@@ -36,8 +36,10 @@ def record_command(path, device, seconds=None, *, progress=None):
     if seconds is not None and seconds < 1:
         raise ValueError("録音秒数は1以上を指定してください")
     updates = ["-nostats", "-stats_period", "0.25", "-progress", str(progress)] if progress else []
+    # 自動録音の指定時間は、入力デバイスの時刻差を含めず音声サンプル数で測る。
+    timestamps = ["-af", "asetpts=N/SR/TB"] if progress and seconds is not None else []
     return ["ffmpeg", "-hide_banner", "-n", *updates, "-f", kind, "-i", address,
-            *limit, *PCM, str(path.resolve())]
+            *timestamps, *limit, *PCM, str(path.resolve())]
 
 
 def record(path, device, seconds):

@@ -17,8 +17,20 @@ def parser():
     recording.add_argument("--seconds", type=int, help="省略時は q で停止")
     start = commands.add_parser("record-start", help="Macで録音をバックグラウンド開始")
     start.add_argument("--device", required=True, help="Macの音声入力番号")
+    start.add_argument("--seconds", type=int, help="録音時間（秒）。省略時は record-stop で終了")
     commands.add_parser("record-status", help="最後に開始したMacの録音状態を表示")
     commands.add_parser("record-stop", help="Macの録音を停止してWAVを保存")
+    auto = commands.add_parser("auto-start", help="Macで録音から議事録作成・Discord投稿までバックグラウンド実行")
+    auto.add_argument("--provider", choices=("codex", "claude"), required=True)
+    source = auto.add_mutually_exclusive_group()
+    source.add_argument("--seconds", type=int, help="録音時間（秒）。省略時は TAMA_MEETING_SECONDS")
+    source.add_argument("--audio", type=Path, help="録音済み音声ファイルを使う")
+    auto.add_argument("--device", help="Macの音声入力番号。省略時は TAMA_MEETING_DEVICE")
+    auto.add_argument("--title", default="ミートアップ議事録")
+    auto.add_argument("--channel-id", help="投稿先チャンネルID。省略時は DISCORD_CHANNEL_ID")
+    auto.add_argument("--publish", action="store_true", help="作成した議事録をDiscordに投稿する")
+    auto_status = commands.add_parser("auto-status", help="自動処理の状態・結果を表示")
+    auto_status.add_argument("--job", type=Path, help="開始時に表示されたディレクトリ。省略時は最後に開始したジョブ")
     asr = commands.add_parser("transcribe", help="ローカルで日本語を文字起こし")
     asr.add_argument("audio", type=Path)
     asr.add_argument("--out", required=True, type=Path)
@@ -54,6 +66,14 @@ def main():
                 audio.devices()
             case "record":
                 audio.record(args.output, args.device, args.seconds)
+            case "auto-start" | "auto-status":
+                if sys.platform != "darwin":
+                    raise ValueError("議事録の自動処理はMacで実行してください")
+                from meeting_notes import automation
+
+                root = Path("run")
+                result = automation.start(root, args) if args.command == "auto-start" else automation.status(root, args.job)
+                print(json.dumps(result, ensure_ascii=False))
             case "record-start" | "record-status" | "record-stop":
                 if sys.platform != "darwin":
                     raise ValueError("バックグラウンド録音はMacで実行してください")
@@ -61,7 +81,7 @@ def main():
 
                 root = Path("run")
                 if args.command == "record-start":
-                    result = recording.start(root, args.device)
+                    result = recording.start(root, args.device, args.seconds)
                 elif args.command == "record-status":
                     result = recording.status(root)
                 else:

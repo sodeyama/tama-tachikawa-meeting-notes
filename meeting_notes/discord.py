@@ -10,8 +10,11 @@ from meeting_notes import http
 ID = r"[0-9]{17,22}"
 
 
-def webhook_url():
-    raw = os.environ.get("DISCORD_WEBHOOK_URL", "").strip()
+OPTIONS = {"service": "Discord", "headers": {"User-Agent": "DiscordBot (https://github.com/sodeyama/tama-tachikawa-meeting-notes, 0.1.0)"}}
+
+
+def webhook_url(raw=None):
+    raw = (os.environ.get("DISCORD_WEBHOOK_URL", "") if raw is None else raw).strip()
     url = urlsplit(raw)
     path = re.fullmatch(rf"/api/(?:v[0-9]+/)?webhooks/({ID})/([A-Za-z0-9._-]+)", url.path)
     if url.scheme != "https" or url.netloc != "discord.com" or not path or url.query or url.fragment:
@@ -19,22 +22,32 @@ def webhook_url():
     return f"https://discord.com/api/v10/webhooks/{path[1]}/{path[2]}"
 
 
-def post(draft, channel_id, receipt):
+def target_guild(url, channel_id):
     if not re.fullmatch(ID, channel_id):
         raise ValueError("投稿先のチャンネルIDを数字で指定してください")
-    message = draft.read_text(encoding="utf-8-sig").strip()
-    if not 0 < len(message.encode("utf-16-le")) // 2 <= 2000:
-        raise ValueError("Discordへ投稿する本文は1〜2000文字に調整してください")
-    digest = hashlib.sha256(message.encode("utf-8")).hexdigest()
-    url = webhook_url()
-    options = {"service": "Discord", "headers": {"User-Agent": "DiscordBot (https://github.com/sodeyama/tama-tachikawa-meeting-notes, 0.1.0)"}}
-    webhook = http.read_json(url, **options)
+    webhook = http.read_json(url, **OPTIONS)
     guild_id = webhook.get("guild_id", "")
     if (
         webhook.get("type") != 1 or webhook.get("channel_id") != channel_id
         or not isinstance(guild_id, str) or not re.fullmatch(ID, guild_id)
     ):
         raise ValueError("Webhookの宛先が指定したDiscordチャンネルと一致しません")
+    return guild_id
+
+
+def validate_length(message):
+    if not 0 < len(message.strip().encode("utf-16-le")) // 2 <= 2000:
+        raise ValueError("Discordへ投稿する本文は1〜2000文字に調整してください")
+
+
+def post(draft, channel_id, receipt, *, webhook=None):
+    if not re.fullmatch(ID, channel_id):
+        raise ValueError("投稿先のチャンネルIDを数字で指定してください")
+    message = draft.read_text(encoding="utf-8-sig").strip()
+    validate_length(message)
+    digest = hashlib.sha256(message.encode("utf-8")).hexdigest()
+    url = webhook_url(webhook)
+    guild_id = target_guild(url, channel_id)
 
     receipt.parent.mkdir(parents=True, exist_ok=True)
     marker = {"channel_id": channel_id, "sha256": digest}
@@ -52,7 +65,7 @@ def post(draft, channel_id, receipt):
         payload = {"content": message, "allowed_mentions": {"parse": []}}
         sent = http.read_json(
             url + "?wait=true", service="Discord",
-            headers={**options["headers"], "Content-Type": "application/json"},
+            headers={**OPTIONS["headers"], "Content-Type": "application/json"},
             data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
         )
         message_id = sent.get("id", "")
@@ -60,7 +73,7 @@ def post(draft, channel_id, receipt):
             raise ValueError("送信応答の宛先またはメッセージIDを確認できません")
         receipt.write_text(json.dumps({**marker, "message_id": message_id}), encoding="utf-8")
 
-    posted = http.read_json(f"{url}/messages/{message_id}", **options)
+    posted = http.read_json(f"{url}/messages/{message_id}", **OPTIONS)
     if posted.get("channel_id") != channel_id or posted.get("id") != message_id or posted.get("content") != message:
         raise ValueError("Discordから取得した投稿の宛先、IDまたは本文が一致しません")
     permalink = f"https://discord.com/channels/{guild_id}/{channel_id}/{message_id}"

@@ -43,10 +43,11 @@ class AudioTests(unittest.TestCase):
     def test_background_recording_holds_lease_and_finalizes_wav(self):
         from meeting_notes import recording
 
-        def capture(path, device, *, progress):
+        def capture(path, device, *, seconds, progress):
+            limit = ["-t", str(seconds)] if seconds is not None else []
             return ["ffmpeg", "-hide_banner", "-nostats", "-stats_period", "0.1",
                     "-progress", str(progress), "-re", "-f", "lavfi", "-i", "sine",
-                    *audio.PCM, str(path)]
+                    *limit, *audio.PCM, str(path)]
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -99,6 +100,40 @@ class DiscordTests(unittest.TestCase):
     guild = "100000000000000002"
     message = "100000000000000003"
     url = "https://discord.com/api/webhooks/100000000000000004/example-placeholder"
+
+    @unittest.skipUnless(sys.platform == "darwin", "Mac のバックグラウンド処理を検証")
+    def test_automation_posts_verified_summary_and_stops_on_invalid_evidence(self):
+        from meeting_notes import automation
+
+        transcript = minutes.read_json(EXAMPLES / "transcript.json")
+        summary = minutes.read_json(EXAMPLES / "minutes.json")
+        invalid = copy.deepcopy(summary)
+        invalid["todos"][0]["owner"] = "発言にない担当"
+        details = {"provider": "claude", "title": "架空の会議", "channel_id": self.channel, "seconds": None}
+        draft = minutes.render(transcript, summary, details["title"]).strip()
+        message = {"channel_id": self.channel, "id": self.message, "content": draft}
+        metadata = {"type": 1, "guild_id": self.guild, "channel_id": self.channel}
+
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            job = {"source": str(directory / "recording.wav"), "webhook": self.url, "details": details}
+            with patch.object(automation.audio, "transcribe", return_value=transcript), \
+                 patch.object(automation.agents, "summarize", return_value=summary), \
+                 patch.object(discord.http, "read_json", side_effect=[metadata, message, message]) as network:
+                result = automation.run_job(directory, job)
+            self.assertEqual(result["status"], "posted")
+            self.assertEqual(network.call_count, 3)
+            self.assertEqual(minutes.read_json(directory / "post.receipt.json")["status"], "verified")
+            self.assertNotIn(self.url, (directory / automation.STATE).read_text(encoding="utf-8"))
+
+            failed = directory / "invalid"
+            failed.mkdir()
+            with patch.object(automation.audio, "transcribe", return_value=transcript), \
+                 patch.object(automation.agents, "summarize", return_value=invalid), \
+                 patch.object(discord.http, "read_json") as network:
+                result = automation.run_job(failed, job)
+            self.assertEqual(result["status"], "failed")
+            network.assert_not_called()
 
     def test_verifies_post_and_does_not_send_twice(self):
         text = "検証用議事録"
